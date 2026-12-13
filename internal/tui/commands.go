@@ -706,25 +706,15 @@ func (m *Model) newModelProfileFlow(ctx context.Context, cfg *config.Config) {
 	}
 	provider := config.ProviderKind(providerChoice)
 
-	modelName, ok := m.events.Text(ctx, "Model name:", "e.g. gpt-5.5, claude-opus-5, qwen3-coder", "")
-	if !ok {
-		return
-	}
-	modelName = strings.TrimSpace(modelName)
-	if modelName == "" {
-		m.events.send(ctx, errMsg{fmt.Errorf("a model name is required")})
-		return
-	}
-
 	var baseURL, apiKeyEnv string
 	if provider == config.KindOpenAI {
-		u, ok := m.events.Text(ctx, "Base URL (empty for OpenAI itself):", "https://api.deepseek.com/v1", "")
+		u, ok := m.events.Text(ctx, "Base URL (empty for OpenAI itself):", "https://openrouter.ai/api/v1", "")
 		if !ok {
 			return
 		}
 		baseURL = strings.TrimSpace(u)
 		if baseURL != "" {
-			e, ok := m.events.Text(ctx, "Environment variable for its API key:", "DEEPSEEK_API_KEY", "")
+			e, ok := m.events.Text(ctx, "Environment variable for its API key:", "OPENROUTER_API_KEY", "")
 			if !ok {
 				return
 			}
@@ -734,6 +724,11 @@ func (m *Model) newModelProfileFlow(ctx context.Context, cfg *config.Config) {
 		}
 	} else {
 		apiKeyEnv = "ANTHROPIC_API_KEY"
+	}
+
+	modelName, ok := m.pickModel(ctx, provider, baseURL, apiKeyEnv)
+	if !ok {
+		return
 	}
 
 	alias, ok := m.events.Text(ctx, "Alias for this profile:", "", modelName)
