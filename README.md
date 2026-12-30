@@ -7,9 +7,6 @@ your file system, command execution and a TUI inspired by tools like Claude Code
 runs on your machine, saves every session locally in SQLite and only acts on your
 project with the permission you give it.
 
-Looking for an agent that works on its own, from Telegram and with a browser? That is
-[KiwiBot](https://github.com/oscar1223/kiwibot), a separate project.
-
 ## Installation
 
 **macOS and Linux**
