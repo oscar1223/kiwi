@@ -27,91 +27,50 @@ const newOptionValue = "__new__"
 // thing that makes it "onboarding" is that Init starts it on its own instead
 // of waiting for the user to type a command.
 //
-// Deliberately minimal: provider, model (defaulted, rarely needs typing),
-// API key. Anything more advanced — a custom base URL, Ollama, a second
-// profile — stays in /model, which this does not try to replace.
+// Everything it asks is in setupProvider, shared with /model's new profile.
 func (m *Model) onboardingFlow(ctx context.Context) {
 	m.events.send(ctx, printLinesMsg{lines: []string{
 		styleKiwi.Render("🥝 welcome to kiwi"),
 		styleDim.Render("  no model provider is configured yet — let's fix that."),
 	}})
 
-	skip := func() {
-		m.events.send(ctx, systemMsg{"Setup skipped. Run kiwi again, or use /model, whenever you're ready."})
-	}
+	for {
+		id, profile, ok := m.setupProvider(ctx, "Which provider do you want to use?")
+		if !ok {
+			m.events.send(ctx, systemMsg{"Setup skipped. Run kiwi again, or use /model, whenever you're ready."})
+			return
+		}
 
-	providerChoice, ok := m.events.Pick(ctx, "Which provider do you want to use?", []pickOption{
-		{"Anthropic (Claude)", string(config.KindAnthropic)},
-		{"OpenAI-compatible (OpenAI, Ollama, OpenRouter, Groq, ...)", string(config.KindOpenAI)},
-	})
-	if !ok {
-		skip()
-		return
-	}
-	provider := config.ProviderKind(providerChoice)
+		cfg, err := config.Load()
+		if err != nil {
+			m.events.send(ctx, errMsg{err})
+			return
+		}
+		// An upsert, not AddProfile's strict "must be new": config.Default()
+		// already seeds most of these names as placeholder profiles, so
+		// AddProfile would reject them as duplicates. Onboarding's intent is
+		// "this profile now has these settings and is current" regardless of
+		// whether the name already existed as a placeholder.
+		if cfg.Profiles == nil {
+			cfg.Profiles = map[string]config.Profile{}
+		}
+		profile.Reasoning = cfg.Profiles[id].Reasoning
+		cfg.Profiles[id] = profile
+		if err := cfg.SetCurrent(id); err != nil {
+			m.events.send(ctx, errMsg{err})
+			return
+		}
 
-	var profileName, defaultModel, apiKeyEnv, keyHint string
-	if provider == config.KindAnthropic {
-		profileName, defaultModel, apiKeyEnv, keyHint =
-			"sonnet", "claude-sonnet-5", "ANTHROPIC_API_KEY", "https://console.anthropic.com/settings/keys"
-	} else {
-		profileName, defaultModel, apiKeyEnv, keyHint =
-			"gpt", "gpt-5.5", "OPENAI_API_KEY", "https://platform.openai.com/api-keys"
+		// A cloud without credentials only fails here. Saying "complete" over
+		// that error would leave the user in a chat that cannot answer.
+		if m.applyRebuild(ctx) {
+			m.events.send(ctx, systemMsg{"Setup complete. Type something, or /help to see what Kiwi can do."})
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
 	}
-
-	modelName, ok := m.events.Text(ctx, "Model name:", "", defaultModel)
-	if !ok {
-		skip()
-		return
-	}
-	modelName = strings.TrimSpace(modelName)
-	if modelName == "" {
-		modelName = defaultModel
-	}
-
-	m.events.send(ctx, systemMsg{"Get an API key: " + keyHint})
-	apiKey, ok := m.events.SecretText(ctx, "Paste your "+apiKeyEnv+":", "")
-	apiKey = strings.TrimSpace(apiKey)
-	if !ok || apiKey == "" {
-		skip()
-		return
-	}
-
-	envFile, err := config.OpenEnvFile()
-	if err != nil {
-		m.events.send(ctx, errMsg{err})
-		return
-	}
-	if err := envFile.Set(apiKeyEnv, apiKey); err != nil {
-		m.events.send(ctx, errMsg{err})
-		return
-	}
-	// So the rebuild below sees it immediately, without waiting for a
-	// process restart to reload .env.
-	os.Setenv(apiKeyEnv, apiKey)
-
-	cfg, err := config.Load()
-	if err != nil {
-		m.events.send(ctx, errMsg{err})
-		return
-	}
-	// An upsert, not AddProfile's strict "must be new": config.Default()
-	// already seeds "sonnet"/"gpt" as placeholder profiles in memory on a
-	// fresh install (no kiwi.json on disk yet), so AddProfile would reject
-	// this as a duplicate. Onboarding's intent is "this profile now has
-	// these settings and is current" regardless of whether the name already
-	// existed as a placeholder.
-	if cfg.Profiles == nil {
-		cfg.Profiles = map[string]config.Profile{}
-	}
-	cfg.Profiles[profileName] = config.Profile{Provider: provider, Model: modelName, APIKeyEnv: apiKeyEnv}
-	if err := cfg.SetCurrent(profileName); err != nil {
-		m.events.send(ctx, errMsg{err})
-		return
-	}
-
-	m.applyRebuild(ctx)
-	m.events.send(ctx, systemMsg{"Setup complete. Type something, or /help to see what Kiwi can do."})
 }
 
 // --- /theme ---
@@ -697,52 +656,21 @@ func (m *Model) modelFlow(ctx context.Context) {
 }
 
 func (m *Model) newModelProfileFlow(ctx context.Context, cfg *config.Config) {
-	providerChoice, ok := m.events.Pick(ctx, "Provider", []pickOption{
-		{"Anthropic", string(config.KindAnthropic)},
-		{"OpenAI-compatible (OpenAI, Ollama, OpenRouter, Groq, ...)", string(config.KindOpenAI)},
-	})
-	if !ok {
-		return
-	}
-	provider := config.ProviderKind(providerChoice)
-
-	var baseURL, apiKeyEnv string
-	if provider == config.KindOpenAI {
-		u, ok := m.events.Text(ctx, "Base URL (empty for OpenAI itself):", "https://openrouter.ai/api/v1", "")
-		if !ok {
-			return
-		}
-		baseURL = strings.TrimSpace(u)
-		if baseURL != "" {
-			e, ok := m.events.Text(ctx, "Environment variable for its API key:", "OPENROUTER_API_KEY", "")
-			if !ok {
-				return
-			}
-			apiKeyEnv = strings.TrimSpace(e)
-		} else {
-			apiKeyEnv = "OPENAI_API_KEY"
-		}
-	} else {
-		apiKeyEnv = "ANTHROPIC_API_KEY"
-	}
-
-	modelName, ok := m.pickModel(ctx, provider, baseURL, apiKeyEnv)
+	_, profile, ok := m.setupProvider(ctx, "Provider")
 	if !ok {
 		return
 	}
 
-	alias, ok := m.events.Text(ctx, "Alias for this profile:", "", modelName)
+	alias, ok := m.events.Text(ctx, "Alias for this profile:", "", profile.Model)
 	if !ok {
 		return
 	}
 	alias = strings.TrimSpace(alias)
 	if alias == "" {
-		alias = modelName
+		alias = profile.Model
 	}
 
-	if err := cfg.AddProfile(alias, config.Profile{
-		Provider: provider, Model: modelName, BaseURL: baseURL, APIKeyEnv: apiKeyEnv,
-	}); err != nil {
+	if err := cfg.AddProfile(alias, profile); err != nil {
 		m.events.send(ctx, errMsg{err})
 		return
 	}
