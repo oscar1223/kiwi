@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	"github.com/oscar1223/kiwi/internal/tools"
@@ -32,6 +33,9 @@ type pickRequest struct {
 	// Update's goroutine too, not in the flow's own goroutine after Pick
 	// returns.
 	onCancel func()
+	// filter lets the user narrow the list by typing. It takes over the
+	// letters, so j and k stop being arrows in these lists.
+	filter bool
 }
 
 type pickResult struct {
@@ -66,7 +70,12 @@ type textResult struct {
 // prompting happens on Update's goroutine, the only one allowed to touch
 // Model state.
 func (e *Events) Pick(ctx context.Context, title string, options []pickOption) (string, bool) {
-	return e.pick(ctx, title, options, nil, nil)
+	return e.ask(ctx, &pickRequest{title: title, options: options})
+}
+
+// PickFiltered is Pick for long lists: typing narrows them.
+func (e *Events) PickFiltered(ctx context.Context, title string, options []pickOption) (string, bool) {
+	return e.ask(ctx, &pickRequest{title: title, options: options, filter: true})
 }
 
 // PickWithPreview is Pick plus a live-preview hook: onHighlight is called
@@ -76,11 +85,11 @@ func (e *Events) Pick(ctx context.Context, title string, options []pickOption) (
 // pickRequest.onCancel for why both must run this way instead of being
 // handled after Pick returns.
 func (e *Events) PickWithPreview(ctx context.Context, title string, options []pickOption, onHighlight func(value string), onCancel func()) (string, bool) {
-	return e.pick(ctx, title, options, onHighlight, onCancel)
+	return e.ask(ctx, &pickRequest{title: title, options: options, onHighlight: onHighlight, onCancel: onCancel})
 }
 
-func (e *Events) pick(ctx context.Context, title string, options []pickOption, onHighlight func(value string), onCancel func()) (string, bool) {
-	req := &pickRequest{title: title, options: options, onHighlight: onHighlight, onCancel: onCancel, resp: make(chan pickResult, 1)}
+func (e *Events) ask(ctx context.Context, req *pickRequest) (string, bool) {
+	req.resp = make(chan pickResult, 1)
 	select {
 	case e.ch <- req:
 	case <-ctx.Done():
@@ -181,8 +190,35 @@ func (e *Events) AskQuestions(ctx context.Context, qs []tools.Question) ([]tools
 
 // pickState is the live, re-rendered state of an open picker.
 type pickState struct {
-	req   *pickRequest
+	req *pickRequest
+	// index is a position in visible(), not in req.options.
 	index int
+	query string
+}
+
+// visible is the options that match what the user has typed.
+func (p *pickState) visible() []pickOption {
+	words := strings.Fields(strings.ToLower(p.query))
+	if len(words) == 0 {
+		return p.req.options
+	}
+	var out []pickOption
+next:
+	for _, o := range p.req.options {
+		label := strings.ToLower(o.Label)
+		for _, w := range words {
+			if !strings.Contains(label, w) {
+				continue next
+			}
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+func (p *pickState) setQuery(q string) {
+	p.query = q
+	p.index = 0
 }
 
 func (p *pickState) up() {
@@ -192,13 +228,13 @@ func (p *pickState) up() {
 }
 
 func (p *pickState) down() {
-	if p.index < len(p.req.options)-1 {
+	if p.index < len(p.visible())-1 {
 		p.index++
 	}
 }
 
 func (p *pickState) selected() pickOption {
-	return p.req.options[p.index]
+	return p.visible()[p.index]
 }
 
 // textState is the live, re-rendered state of an open text prompt.

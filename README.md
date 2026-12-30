@@ -103,14 +103,23 @@ that complains about the network is worse than not having it. To turn it off:
 kiwi
 ```
 
-With no provider configured, the first time you start `kiwi` an onboarding wizard asks
-for the provider, the model and the API key, and leaves everything ready to chat. The key
-is saved in `~/.config/kiwi/.env`, on your machine and readable only by your user;
-`kiwi.json` only stores the name of its variable.
+With no provider configured, the first time you start `kiwi` a setup wizard asks you to
+pick one by name — type to filter the list — and takes care of the rest: it tells you
+where to get the key, checks it when the provider allows it, and lets you choose from the
+models that provider offers.
 
-The wizard sets up Anthropic or OpenAI. For any other provider — Ollama, OpenRouter,
-Groq... — press `esc` to skip it and use `/model`, which also lets you set the base URL.
-You can change any of this later with `/model`.
+| | |
+| --- | --- |
+| **With an API key** | Anthropic, OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, xAI, Moonshot AI, Z.ai, Zhipu, Alibaba Cloud (Qwen), MiniMax, Cerebras, Together AI, Fireworks AI, DeepInfra, NVIDIA NIM, Hugging Face, SambaNova, Vercel AI Gateway, Perplexity |
+| **On your machine, no key** | Ollama, LM Studio |
+| **With your cloud account** | Azure OpenAI, Google Vertex AI, AWS Bedrock |
+| **Anything else** | *Other* takes the base URL of any OpenAI-compatible API |
+
+The key is saved in `~/.config/kiwi/.env`, on your machine and readable only by your user;
+`kiwi.json` only stores the name of its variable. If the key is already in your
+environment, kiwi uses it and does not copy it.
+
+To add another provider or switch later, use `/model`.
 
 ## Command line
 

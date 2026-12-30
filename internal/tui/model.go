@@ -882,6 +882,23 @@ func (m *Model) persistTurn(gen int, turnMessages []llm.Message) tea.Cmd {
 // permanent trace, not just a state that vanished with the modal.
 func (m *Model) onPickKey(key string) tea.Cmd {
 	p := m.activePick
+	if p.req.filter {
+		switch {
+		case key == "backspace":
+			if q := []rune(p.query); len(q) > 0 {
+				p.setQuery(string(q[:len(q)-1]))
+			}
+			return nil
+		case key == "space":
+			p.setQuery(p.query + " ")
+			return nil
+		case len([]rune(key)) == 1:
+			p.setQuery(p.query + key)
+			return nil
+		case key == "enter" && len(p.visible()) == 0:
+			return nil
+		}
+	}
 	switch key {
 	case "up", "k":
 		p.up()
@@ -923,6 +940,8 @@ func (m *Model) onPaste(msg tea.PasteMsg) tea.Cmd {
 		m.activeText.input, cmd = m.activeText.input.Update(msg)
 	case m.activeQuestion != nil && m.activeQuestion.otherActive:
 		m.activeQuestion.otherInput, cmd = m.activeQuestion.otherInput.Update(msg)
+	case m.activePick != nil && m.activePick.req.filter:
+		m.activePick.setQuery(m.activePick.query + strings.TrimSpace(msg.Content))
 	case m.activePick != nil || m.pending != nil:
 		// Neither has anywhere to put pasted text.
 	default:
@@ -1488,22 +1507,36 @@ func splitRows(s string) []string { return strings.Split(s, "\n") }
 // kiwi-coloured marker, everything else stays dim.
 func renderPick(p *pickState, width, rows int) string {
 	var b strings.Builder
-	b.WriteString(fit(styleWarn.Render("  "+p.req.title)+
-		styleDim.Render("  (↑↓ enter · esc cancels)"), width))
+	hint := "  (↑↓ enter · esc cancels)"
+	if p.req.filter {
+		hint = "  (↑↓ enter · type to filter · esc cancels)"
+	}
+	b.WriteString(fit(styleWarn.Render("  "+p.req.title)+styleDim.Render(hint), width))
 	b.WriteString("\n")
-	start, end := listWindow(len(p.req.options), p.index, rows)
+	if p.query != "" {
+		b.WriteString(fit(styleDim.Render("  filter: ")+p.query, width))
+		b.WriteString("\n")
+		rows = max(1, rows-1)
+	}
+	options := p.visible()
+	if len(options) == 0 {
+		b.WriteString(fit(styleDim.Render("    nothing matches — backspace to widen it"), width))
+		b.WriteString("\n")
+		return b.String()
+	}
+	start, end := listWindow(len(options), p.index, rows)
 	for i := start; i < end; i++ {
 		// Rows are truncated rather than wrapped: a list whose row count
 		// depends on how long its labels are is a list that jumps around
 		// under the cursor.
 		if i == p.index {
-			b.WriteString(fit(styleKiwi.Render("  ▸ "+p.req.options[i].Label), width))
+			b.WriteString(fit(styleKiwi.Render("  ▸ "+options[i].Label), width))
 		} else {
-			b.WriteString(fit(styleDim.Render("    "+p.req.options[i].Label), width))
+			b.WriteString(fit(styleDim.Render("    "+options[i].Label), width))
 		}
 		b.WriteString("\n")
 	}
-	if hidden := len(p.req.options) - (end - start); hidden > 0 {
+	if hidden := len(options) - (end - start); hidden > 0 {
 		b.WriteString(fit(styleDim.Render(sprintf("    … %d more", hidden)), width))
 		b.WriteString("\n")
 	}
@@ -2036,17 +2069,20 @@ func (m *Model) rebuildAgent() tea.Cmd {
 // to reach Update before flowBusy clears, so there is no window where the
 // user could submit a chat turn against a still-nil Agent. Routing through
 // the async rebuildAgent Cmd instead would reopen exactly that window.
-func (m *Model) applyRebuild(ctx context.Context) {
+//
+// It reports whether there is a working agent at the end.
+func (m *Model) applyRebuild(ctx context.Context) bool {
 	rebuild := m.opts.Rebuild
 	if rebuild == nil {
-		return
+		return false
 	}
 	a, label, err := rebuild()
 	if err != nil {
 		m.events.send(ctx, errMsg{err})
-		return
+		return false
 	}
 	m.events.send(ctx, agentRebuiltMsg{agent: a, modelLabel: label})
+	return true
 }
 
 // keybindRows are the non-slash keybindings /help lists after the command

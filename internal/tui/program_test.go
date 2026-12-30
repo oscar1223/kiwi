@@ -602,8 +602,7 @@ func TestProgramAddRemoteMCPServerEndToEnd(t *testing.T) {
 // agentRebuiltMsg-before-flowDoneMsg ordering that rules out the nil-Agent
 // race described in applyRebuild's doc comment.
 func TestProgramOnboardingWizardEndToEnd(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Cleanup(func() { os.Unsetenv("ANTHROPIC_API_KEY") }) // onboardingFlow sets it directly, outside t.Setenv's tracking
+	isolateSetup(t)
 
 	postWizardFake := &llmtest.Fake{Steps: []llmtest.Step{{Text: "hello after setup"}}}
 	rebuild := func() (*agent.Agent, string, error) {
@@ -620,8 +619,8 @@ func TestProgramOnboardingWizardEndToEnd(t *testing.T) {
 		mode:            permission.ModeAsk,
 		keys: []string{
 			"\r",                // pick provider: Anthropic (first option)
-			"\r",                // model name: accept the default
 			"sk-ant-test-key\r", // paste the API key
+			"\r",                // model name: accept the default
 			"go ahead\r",        // a real chat turn once onboarding is done
 		},
 	})
