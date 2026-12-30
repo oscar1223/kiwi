@@ -40,8 +40,9 @@ when there are no arguments, or when one of them is "-":
   git diff | kiwi ask
   git diff | kiwi ask "review this patch" -
 
-Runs are read-only by default. Use --mode work to let it edit files, and
---yolo to also let it run commands unsupervised.`,
+Runs are read-only by default. Use --mode work to let it edit files and run
+commands; dangerous ones are refused, since nobody is there to confirm them.
+Use --yolo to approve those too.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			input, err := readPrompt(cmd.InOrStdin(), args)
