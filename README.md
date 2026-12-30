@@ -37,6 +37,10 @@ scoop bucket add oscar1223 https://github.com/oscar1223/scoop-bucket
 scoop install kiwi
 ```
 
+The script installs to `~/.local/bin`, never uses `sudo` and does not touch your shell
+configuration. `KIWI_INSTALL_DIR` changes the destination and `KIWI_VERSION` pins a
+version.
+
 You can also download the binary by hand from
 [Releases](https://github.com/oscar1223/kiwi/releases).
 
@@ -100,9 +104,32 @@ kiwi
 ```
 
 With no provider configured, the first time you start `kiwi` an onboarding wizard asks
-for the provider (Anthropic or any OpenAI-compatible API — OpenAI, Ollama, OpenRouter,
-Groq...), the model and the API key, and leaves everything ready to chat. You can redo or
-adjust it later with `/settings` → `Model profiles`, or directly with `/model`.
+for the provider, the model and the API key, and leaves everything ready to chat. The key
+is saved in `~/.config/kiwi/.env`, on your machine and readable only by your user;
+`kiwi.json` only stores the name of its variable.
+
+The wizard sets up Anthropic or OpenAI. For any other provider — Ollama, OpenRouter,
+Groq... — press `esc` to skip it and use `/model`, which also lets you set the base URL.
+You can change any of this later with `/model`.
+
+## Command line
+
+| Command | What it does |
+| --- | --- |
+| `kiwi` | opens the interactive interface |
+| `kiwi ask` | runs a single turn and prints the answer |
+| `kiwi session list` | lists this project's saved sessions |
+| `kiwi doctor` | shows which ways of reaching the internet work here |
+| `kiwi update` | updates kiwi |
+| `kiwi completion` | generates the autocompletion script for your shell |
+
+| Flag | What it does |
+| --- | --- |
+| `-c`, `--continue` | continues the most recent session for this project |
+| `--resume <id>` | resumes a specific session |
+| `--cwd <path>` | working directory (default: the current one) |
+| `-m`, `--model <profile>` | model profile to use |
+| `--mode <mode>` | starting mode: `ask`, `plan` or `work` |
 
 ## Permission modes
 
@@ -111,7 +138,7 @@ Kiwi always runs in one of three modes, which decide what it can do without aski
 | Mode   | What it allows                               |
 |--------|-----------------------------------------------|
 | `ask`  | confirms every action before running it (default) |
-| `plan` | read-only — cannot edit or run commands |
+| `plan` | read-only — no edits, no MCP tools, and only commands that read |
 | `work` | applies edits, commands and MCP tools automatically; only asks for dangerous commands (rm -rf, sudo, force push, ...) |
 
 Pick one with `--mode` at startup, switch on the fly with `/ask` `/plan` `/work`, or
@@ -170,9 +197,11 @@ navigate, `tab` or `enter` to complete).
 - `web_search` — searches the web and returns title, URL and snippet. Uses Exa if
   `EXA_API_KEY` is set, Jina if `JINA_API_KEY` is set and, with no key, DuckDuckGo. Same
   permissions as `web_fetch`.
-- `bash` — runs commands; in the background with `background_bash` /
-  `background_output` / `kill_shell` for long-running processes.
-- `task` — launches subagents for research or parallel work.
+- `bash` — runs commands; in the background with `bash_background` /
+  `bash_output` / `kill_shell` for long-running processes.
+- `task` — hands a job to a subagent that starts from scratch and returns only its
+  summary. `explore` is read-only by construction, even in `work`; `general` can do
+  everything the main agent can, except delegate in turn.
 - `load_skill` — loads instructions on demand from installed skills.
 - `remember` — saves a durable fact to memory (see below). It goes through the same
   permission as a file write: blocked in `plan`, asks in `ask`, saved automatically in
@@ -205,7 +234,7 @@ Kiwi keeps apart two things that are often confused:
 Notes live in `~/.config/kiwi/memory/` (`global.md` and `projects/<project>.md`), not
 inside the repository: what kiwi notes down for itself should never show up in your
 `git status`. For shared, versioned instructions there is already `KIWI.md`/`AGENTS.md`,
-which kiwi reads and never writes.
+which kiwi reads and only writes when you run `/init`.
 
 ### Attaching files with `@`
 
@@ -240,8 +269,12 @@ kiwi ask "what does this repo do?"
 git diff | kiwi ask "review this patch" -
 ```
 
-It is read-only by default; `--mode work` allows edits, and `--yolo` also runs commands
-without asking.
+The `-` is what makes it read the piped input when there is also a prompt: without it,
+the patch is ignored.
+
+It is read-only by default. `--mode work` allows edits, commands and MCP tools, and
+refuses dangerous commands because nobody is there to confirm them; `--yolo` approves
+those too. The answer goes to stdout and the progress to stderr; `-q` hides the progress.
 
 ## Configuration
 
@@ -272,7 +305,8 @@ Everything lives under `~/.config/kiwi/` (or `$XDG_CONFIG_HOME/kiwi/`):
     - `bedrock` — Claude models on AWS Bedrock. Uses the standard AWS credential chain
       (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_REGION`, a shared profile, or
       `AWS_BEARER_TOKEN_BEDROCK`).
-- `.env` — API keys and other variables, managed with `/config`.
+- `.env` — API keys and other variables, in plain text and readable only by your user,
+  managed with `/config`.
 - `mcp.json` — MCP servers, over stdio or remote (HTTP/SSE).
 - `skills/` — Markdown skills the model loads on demand.
 - `memory/` — durable notes: `global.md` and one per project in `projects/`.
@@ -401,15 +435,17 @@ decision too.
 ### Skills as commands
 
 A skill with `user-invocable: true` in its frontmatter **becomes a slash command**: it
-shows up in autocomplete and in `/help`, and `/plan whatever` starts a turn with its
+shows up in autocomplete and in `/help`, and `/commit whatever` starts a turn with its
 instructions and your text appended. kiwi's native commands always win — a skill called
-`clear` cannot hijack `/clear`.
+`clear` cannot hijack `/clear`. That includes the built-in `plan` skill: `/plan` switches
+to plan mode, so to get a `PLAN-*.md` ask for one in your message.
 
 ## Keyboard
 
 | Key | What it does |
 | --- | --- |
 | `↑` `↓` | recalls an earlier prompt (with the input empty or half-typed; a multi-line draft keeps its arrows) |
+| `shift+enter`, `alt+enter`, `ctrl+j` | new line |
 | `ctrl+r` | searches earlier prompts |
 | `@` | fuzzy file picker — `@tumod` finds `internal/tui/model.go` |
 | `!command` | runs in the shell without spending a turn |
