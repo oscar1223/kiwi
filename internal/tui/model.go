@@ -494,7 +494,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.println(renderShellResult(msg))
 
 	case reviewRequestMsg:
-		return m, m.startTurn(msg.display, msg.sent, nil, nil)
+		return m, tea.Batch(m.startTurn(msg.display, msg.sent, nil, nil), m.events.next())
 
 	case checkpointReadyMsg:
 		return m, m.onCheckpointReady(msg)
@@ -508,10 +508,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// once new work lands on top of it.
 			m.undone = nil
 		}
-		return m, nil
+		return m, m.events.next()
 
 	case checkpointRestoredMsg:
-		return m, m.onCheckpointRestored(msg)
+		return m, tea.Batch(m.onCheckpointRestored(msg), m.events.next())
 
 	case flowDoneMsg:
 		m.flowBusy = false
