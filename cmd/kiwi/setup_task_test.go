@@ -17,6 +17,7 @@ import (
 // the ability to recurse without any single package's own tests catching it
 // — only integration wiring at this level would.
 func TestAssembleAgentTaskToolNeverLeaksIntoGeneralTools(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	fake := &llmtest.Fake{}
 	broker := permission.NewBroker(permission.ModeWork, permission.AllowAll{})
 	procs := proc.NewRegistry()
@@ -64,6 +65,7 @@ func TestAssembleAgentTaskToolNeverLeaksIntoGeneralTools(t *testing.T) {
 // write_file, edit_file, or the mutable bash — only read_file and the
 // hard-restricted ReadOnlyBash (registered under the name "bash").
 func TestAssembleAgentExploreToolsAreReadOnly(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	fake := &llmtest.Fake{}
 	broker := permission.NewBroker(permission.ModeWork, permission.AllowAll{})
 	procs := proc.NewRegistry()
